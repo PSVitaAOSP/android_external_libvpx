@@ -650,6 +650,8 @@ libvpx_vpxdec_srcs = [
 
 cc_defaults {
     name: "libvpx_defaults",
+    // libvpx 1.17 is C11 (static_assert from <assert.h>); soong 8.1 defaults to gnu99
+    c_std: "gnu11",
 
     // Thumb-2 at -O2 like the rest of the Vita build; the assembly
     // (config/arm-neon/**/*.asm.S) selects ARM mode itself.
