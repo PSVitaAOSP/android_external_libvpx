@@ -1,90 +1,81 @@
-// This step is only required for ARM. MIPS uses intrinsics exclusively and x86
-// requires 'yasm' to pre-process its assembly files.
-// The ARM assembly sources must be converted from ADS to GAS compatible format.
-gensrcs {
-    name: "libvpx_arm_neon_asm_srcs_converted",
-    srcs: libvpx_arm_neon_asm_srcs,
-    tool_files: [
-        "libvpx/build/make/ads2gas.pl",
-        "libvpx/build/make/thumb.pm",
-    ],
-    output_extension: "asm.S",
-    cmd: "cat $(in) | perl $(location libvpx/build/make/ads2gas.pl) > $(out)",
-    export_include_dirs: ["libvpx"],
-}
+// Android 8.1 (LineageOS 15.1) build of libvpx, adapted from AOSP main's
+// Android.bp.in: 8.1's soong has no apex_available, min_sdk_version,
+// visibility or cc_fuzz, and its clang 5 cannot build the Armv8.2+ and
+// AVX-512 paths, so those are configured out (see generate_config.sh).
+//
+// arm always uses the arm-neon config (NEON required, no runtime CPU
+// detection), like AOSP. The ARM assembly is converted to GAS syntax by
+// generate_config.sh (config/arm-neon/**/*.asm.S). x86 and mips use the
+// generic C config.
 
-cc_library_static {
-    name: "libvpx",
-
-    arch: {
-        arm: {
-            // Clang arm assembler cannot compile libvpx .S files yet.
-            clang_asflags: ["-no-integrated-as"],
-
-            // Want arm, not thumb, optimized
-            instruction_set: "arm",
-
-            srcs: libvpx_arm_c_srcs,
-            local_include_dirs: ["config/arm"],
-
-            neon: {
-                exclude_srcs: libvpx_arm_c_srcs,
-                srcs: libvpx_arm_neon_c_srcs,
-                generated_sources: ["libvpx_arm_neon_asm_srcs_converted"],
-                local_include_dirs: ["config/arm-neon"],
-            },
-        },
-
-        arm64: {
-            srcs: libvpx_arm64_c_srcs,
-            local_include_dirs: ["config/arm64"],
-        },
-
-        mips: {
-            srcs: libvpx_mips32_c_srcs,
-            local_include_dirs: ["config/mips32"],
-
-            dspr2: {
-                exclude_srcs: libvpx_mips32_c_srcs,
-                srcs: libvpx_mips32_dspr2_c_srcs,
-                local_include_dirs: ["config/mips32-dspr2"],
-            },
-
-            msa: {
-                exclude_srcs: libvpx_mips32_c_srcs,
-                srcs: libvpx_mips32_msa_c_srcs,
-                local_include_dirs: ["config/mips32-msa"],
-            },
-        },
-
-        mips64: {
-            srcs: libvpx_mips64_c_srcs,
-            local_include_dirs: ["config/mips64"],
-
-            msa: {
-                exclude_srcs: libvpx_mips64_c_srcs,
-                srcs: libvpx_mips64_msa_c_srcs,
-                local_include_dirs: ["config/mips64-msa"],
-            },
-        },
-
-        x86: {
-            srcs: libvpx_x86_c_srcs + libvpx_x86_asm_srcs,
-            local_include_dirs: ["config/x86"],
-        },
-
-        x86_64: {
-            //srcs: libvpx_x86_64_c_srcs + libvpx_x86_64_asm_srcs,
-            //local_include_dirs: ["config/x86_64"],
-            srcs: libvpx_generic_c_srcs,
-            local_include_dirs: ["config/generic"],
-        },
-    },
+cc_defaults {
+    name: "libvpx_defaults",
 
     cflags: [
         "-O3",
         "-Wno-unused-parameter",
     ],
+
+    arch: {
+        // configured to require the neon unit
+        arm: {
+            // Want arm, not thumb, optimized
+            instruction_set: "arm",
+            local_include_dirs: ["config/arm-neon"],
+        },
+
+        arm64: {
+            local_include_dirs: ["config/arm64"],
+        },
+
+        mips: {
+            local_include_dirs: ["config/generic"],
+        },
+
+        mips64: {
+            local_include_dirs: ["config/generic"],
+        },
+
+        x86: {
+            local_include_dirs: ["config/generic"],
+        },
+
+        x86_64: {
+            local_include_dirs: ["config/generic"],
+        },
+    },
+}
+
+cc_library_static {
+    name: "libvpx",
+    defaults: ["libvpx_defaults"],
+    vendor_available: true,
+
+    arch: {
+        arm: {
+            srcs: libvpx_arm_neon_c_srcs + libvpx_arm_neon_asm_srcs,
+        },
+
+        arm64: {
+            srcs: libvpx_arm64_c_srcs,
+        },
+
+        mips: {
+            srcs: libvpx_generic_c_srcs,
+        },
+
+        mips64: {
+            srcs: libvpx_generic_c_srcs,
+        },
+
+        x86: {
+            srcs: libvpx_generic_c_srcs,
+        },
+
+        x86_64: {
+            srcs: libvpx_generic_c_srcs,
+        },
+    },
 
     export_include_dirs: ["libvpx"],
 
@@ -95,6 +86,27 @@ cc_library_static {
         },
         blacklist: "cfi_blacklist.txt",
     },
+}
+
+// The vpxdec tool, for running the test vectors (not installed by default):
+//   m vpxdec
+//   qemu-arm $OUT/system/bin/vpxdec --md5 --i420 vp90-2-00-quantizer-00.webm
+cc_binary {
+    name: "vpxdec",
+    defaults: ["libvpx_defaults"],
+    static_executable: true,
+    srcs: libvpx_vpxdec_srcs,
+    local_include_dirs: [
+        "libvpx",
+        "libvpx/third_party/libwebm",
+        "libvpx/third_party/libyuv/include",
+    ],
+    cflags: [
+        "-Wno-sign-compare",
+        "-Wno-unused-function",
+    ],
+    static_libs: ["libvpx"],
+    stl: "libc++_static",
 }
 
 subdirs = [
