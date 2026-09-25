@@ -651,16 +651,15 @@ libvpx_vpxdec_srcs = [
 cc_defaults {
     name: "libvpx_defaults",
 
+    // Thumb-2 at -O2 like the rest of the Vita build; the assembly
+    // (config/arm-neon/**/*.asm.S) selects ARM mode itself.
     cflags: [
-        "-O3",
         "-Wno-unused-parameter",
     ],
 
     arch: {
         // configured to require the neon unit
         arm: {
-            // Want arm, not thumb, optimized
-            instruction_set: "arm",
             local_include_dirs: ["config/arm-neon"],
         },
 
